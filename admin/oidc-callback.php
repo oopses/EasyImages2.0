@@ -74,11 +74,20 @@ try {
     // 尝试多种方式匹配用户
     $matchedUser = null;
     
-    // 方式1：直接用户名匹配
-    if ($username === $config['user']) {
+    // 方式0：OIDC 管理员邮箱（不依赖上传者表），命中即视为管理员
+    $adminEmail = isset($oidcConfig['admin_email']) ? strtolower(trim((string) $oidcConfig['admin_email'])) : '';
+    $userEmail = isset($userInfo['email']) ? strtolower(trim((string) $userInfo['email'])) : '';
+    if ($adminEmail !== '' && $userEmail !== '' && hash_equals($adminEmail, $userEmail)) {
         $matchedUser = $config['user'];
-    } else if (array_key_exists($username, $guestConfig)) {
-        $matchedUser = $username;
+    }
+
+    // 方式1：直接用户名匹配
+    if (empty($matchedUser)) {
+        if ($username === $config['user']) {
+            $matchedUser = $config['user'];
+        } else if (array_key_exists($username, $guestConfig)) {
+            $matchedUser = $username;
+        }
     }
     
     // 方式2：如果主字段匹配失败，尝试按邮箱匹配

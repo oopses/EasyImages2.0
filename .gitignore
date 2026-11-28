@@ -56,3 +56,14 @@ admin/logs/
 /home/workspace/config/
 /deploy.sh
 /easyimages-config-*.zip
+
+# ---- 运行时真实配置（含口令哈希、域名、Token、OIDC 密钥，严禁入库） ----
+/config/config.php
+/config/config.guest.php
+/config/config.manager.php
+/config/api_key.php
+/config/oidc.php
+/config/oidc.local.php
+/config/config.local.php
+/config/EasyIamge.lock
+/config/install.lock

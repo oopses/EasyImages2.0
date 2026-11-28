@@ -5,10 +5,8 @@
 require_once __DIR__ . '/../app/function.php';
 // 安全：登录页在任何 HTML 输出前建立会话，确保 output_buffering=Off 时 Set-Cookie 仍有效
 _session_boot(true);
-require_once APP_ROOT . '/app/header.php';
-require_once APP_ROOT . '/config/config.guest.php';
 
-// OIDC 登录跳转（state 写入服务端会话）
+// OIDC 登录跳转（state 写入服务端会话）。必须在 header.php 输出 HTML 之前执行，否则 output_buffering=Off 时 Location 头无法发送
 if (isset($_GET['oidc_login'])) {
     require_once APP_ROOT . '/app/OIDCHandler.php';
     $oidc = new OIDCHandler();
@@ -17,6 +15,9 @@ if (isset($_GET['oidc_login'])) {
         exit();
     }
 }
+
+require_once APP_ROOT . '/app/header.php';
+require_once APP_ROOT . '/config/config.guest.php';
 
 // 退出
 if (isset($_GET['login']) && $_GET['login'] === 'logout') {
@@ -136,10 +137,12 @@ if (!empty($login_script)) echo "<script>" . $login_script . "</script>";
             <div class="formBx">
                 <form class="form-horizontal" action="index.php" method="post" onsubmit="return md5_post()">
                     <h2>登录</h2>
+                    <?php if (!empty($config['login_password_enable'])) : ?>
                     <label for="account" class="col-sm-2"></label>
                     <input type="text" name="user" id="account" class="form-control" value="" placeholder="输入登录账号" autocomplete="off" required="required">
                     <input type="password" name="raw_password" id="raw_password" class="form-control" value="" placeholder="输入登录密码" autocomplete="off" required="required">
                     <input type="hidden" name="password" id="md5_password">
+                    <?php endif; ?>
                     
                     <?php if ($config['captcha']) : ?>
                         <input class="form-control" type="text" name="code" value="" placeholder="请输入验证码" autocomplete="off" required="required" />
@@ -150,7 +153,9 @@ if (!empty($login_script)) echo "<script>" . $login_script . "</script>";
                         </div>
                     <?php endif; ?>
                     
+                    <?php if (!empty($config['login_password_enable'])) : ?>
                     <button type="submit" class="btn btn-block btn-primary">登 录</button>
+                    <?php endif; ?>
                     <?php
                     // 检查 OIDC 是否启用
                     if (file_exists(APP_ROOT . '/config/oidc.php')) {

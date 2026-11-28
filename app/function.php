@@ -359,6 +359,11 @@ function _login($user = null, $password = null)
         return json_encode(array('code' => 400, 'level' => 0, 'messege' => '登录已过期,请重新登录'));
     }
 
+    // 安全：本站已关闭本地口令登录（仅允许 OIDC）。在校验入口直接拒绝，页面与直接 POST 接口均无法绕过
+    if (empty($config['login_password_enable'])) {
+        return json_encode(array('code' => 400, 'level' => 0, 'messege' => '本站已关闭密码登录，请使用 OIDC 登录'));
+    }
+
     // 前端登录验证（strip_tags 不接受 null，PHP 8.1 起会 deprecate；数组型入参直接拒绝）
     if (!is_string($user) || !is_string($password)) {
         return json_encode(array('code' => 400, 'level' => 0, 'messege' => '账号或密码格式错误'));
