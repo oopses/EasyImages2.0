@@ -1,155 +1,88 @@
 <?php
 
 /**
- * php抓取bing每日图片（缩略图）并保存到服务器
- * 作者：mengkun (mkblog.cn)
- * 日期：2016/12/23
- * 修改：Icret
- * 修改日期：2023-03-09
- * 优化：改为拉取缩略图以加快加载速度 2026-04-06
+ * 必应每日图片代理（本地缓存）
+ * 原实现直接 readfile() 远程 HTTP 地址且不校验响应，存在超时/内容不可控问题；
+ * 现改为 curl + TLS 校验 + 图片内容校验，并统一缓存到图片存储目录的 cache 子目录。
  */
 include_once __DIR__ . '/function.php';
-include_once APP_ROOT . '/config/config.php';
 
-$path = APP_ROOT . $config['path'] . $config['delDir']; // 设置图片缓存文件夹
-$filename = date("Ymd") . '.jpg';          // 用年月日来命名新的文件名
+$cacheDir = APP_ROOT . $config['path'] . 'cache/';
+$cacheFile = $cacheDir . date('Ymd') . '.jpg';
 
-if (file_exists($path . $filename)) {
-    // 如果缓存文件存在，直接返回
-    header("Content-type: image/jpeg");
-    header("Cache-Control: public, max-age=" . ($config['bing_cache_hours'] * 3600));  // 使用配置的缓存时间
-    exit(file_get_contents($path . $filename, true));
-} else {
-    // 创建缓存目录
-    if (!file_exists($path)) {
-        @mkdir($path, 0777, true);
+header('Content-Type: image/jpeg');
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: public, max-age=3600');
+
+$output = function ($file = null) {
+    if (is_string($file) && is_file($file)) {
+        readfile($file);
+        exit;
     }
-
-    try {
-        // 获取 Bing API 数据
-        $context = stream_context_create(array('http' => array('timeout' => $config['bing_fetch_timeout'])));
-        $str = @file_get_contents('http://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1', false, $context);
-        
-        if ($str === false) {
-            throw new Exception('Failed to fetch Bing API');
-        }
-
-        $data = json_decode($str, true);
-        
-        if (empty($data['images'][0])) {
-            throw new Exception('Invalid Bing API response');
-        }
-
-        $imageData = $data['images'][0];
-        
-        // ✅ 优化：使用缩略图 URL
-        $thumbnailUrl = 'http://cn.bing.com' . $imageData['url'];
-        
-        // 如果启用了缩略图模式，添加尺寸参数
-        if ($config['bing_thumbnail_enable']) {
-            $thumbnailUrl .= '&h=' . $config['bing_thumbnail_height'] . '&w=' . $config['bing_thumbnail_width'];
-        }
-        
-        // 改进的图片拉取函数（支持超时、重试）
-        $img = grabImageOptimized($thumbnailUrl, $path . $filename, $config['bing_fetch_timeout']);
-        
-        if (!$img) {
-            throw new Exception('Failed to grab image');
-        }
-
-    } catch (Exception $e) {
-        // 错误处理：返回一个占位符或简单的 1x1 图片
-        error_log('Bing image fetch failed: ' . $e->getMessage());
-        
-        // 返回一个简单的成功响应，避免加载失败
-        if (!file_exists($path . $filename)) {
-            createPlaceholder($path . $filename);
-        }
+    http_response_code(404);
+    $fallback = APP_ROOT . '/public/images/404.png';
+    if (is_file($fallback)) {
+        header('Content-Type: image/png');
+        readfile($fallback);
     }
+    exit;
+};
+
+if (is_file($cacheFile)) {
+    $output($cacheFile);
 }
 
-header("Content-type: image/jpeg");
-header("Cache-Control: public, max-age=" . ($config['bing_cache_hours'] * 3600));
-exit(file_get_contents($path . $filename, true));
+if (!is_dir($cacheDir)) {
+    @mkdir($cacheDir, 0755, true);
+}
 
 /**
- * 优化的远程抓取图片并保存（支持超时和错误处理）
- * @param $url 图片url
- * @param $filename 保存名称和路径
- * @param $timeout 超时时间（秒）
- * @return bool
+ * 拉取远程内容
+ * @param string $url
+ * @param int $timeout
+ * @return string|false
  */
-function grabImageOptimized($url, $filename = "", $timeout = 10) {
-    if (empty($url)) {
+$fetch = function ($url, $timeout = 5) {
+    if (!function_exists('curl_init')) {
         return false;
     }
-
-    // cURL 方式（更可靠）
-    if (function_exists('curl_init')) {
-        $ch = curl_init();
-        curl_setopt_array($ch, array(
-            CURLOPT_URL => $url,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => $timeout,
-            CURLOPT_CONNECTTIMEOUT => ceil($timeout / 2),
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => false,
-            CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS => 3,
-        ));
-
-        $img = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $ch = curl_init($url);
+    curl_setopt_array($ch, array(
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => $timeout,
+        CURLOPT_TIMEOUT        => $timeout,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS      => 3,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_USERAGENT      => 'EasyImage/' . APP_VERSION,
+    ));
+    $body = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    if (PHP_VERSION_ID < 80500) {
         curl_close($ch);
-
-        if ($httpCode !== 200 || !$img) {
-            return false;
-        }
-    } else {
-        // 降级方案：使用 file_get_contents
-        $context = stream_context_create(array(
-            'http' => array(
-                'timeout' => $timeout,
-                'user_agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            ),
-            'ssl' => array(
-                'verify_peer' => false,
-                'verify_peer_name' => false,
-            ),
-        ));
-        
-        $img = @file_get_contents($url, false, $context);
-        
-        if (!$img) {
-            return false;
-        }
     }
+    return ($body !== false && $code === 200) ? $body : false;
+};
 
-    // 验证图片数据
-    if (strlen($img) < 1000) {  // 图片太小，可能是错误页面
-        return false;
-    }
+$api = $fetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1');
+$data = is_string($api) ? json_decode($api, true) : null;
+$relative = is_array($data) && isset($data['images'][0]['url']) ? $data['images'][0]['url'] : '';
 
-    // 保存图片
-    $fp = @fopen($filename, "w+");
-    if (!$fp) {
-        return false;
-    }
-
-    $bytes = fwrite($fp, $img);
-    fclose($fp);
-
-    return $bytes > 0;
+// 只接受站内相对路径，避免被响应内容带到任意主机
+if (!is_string($relative) || strpos($relative, '/') !== 0 || strpos($relative, '//') === 0) {
+    $output();
 }
 
-/**
- * 创建占位符图片（1x1 透明 PNG）
- * 当 Bing 图片拉取失败时使用
- */
-function createPlaceholder($filename) {
-    $placeholder = base64_decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    );
-    @file_put_contents($filename, $placeholder);
+$image = $fetch('https://cn.bing.com' . $relative, 8);
+if (!is_string($image) || strlen($image) < 100 || @getimagesizefromstring($image) === false) {
+    $output();
 }
+
+if (@file_put_contents($cacheFile, $image, LOCK_EX) === false) {
+    // 缓存目录不可写时仍直接输出本次结果
+    echo $image;
+    exit;
+}
+
+$output($cacheFile);

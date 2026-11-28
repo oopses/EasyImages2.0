@@ -6,10 +6,11 @@
  * OIDC 提供商将用户重定向回此页面
  */
 
-session_start();
-
 require_once __DIR__ . '/../app/function.php';
 require_once __DIR__ . '/../app/OIDCHandler.php';
+
+// 使用上游服务端会话（OIDC state 与登录态均存于会话）
+_session_boot(true);
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -73,11 +74,20 @@ try {
     // 尝试多种方式匹配用户
     $matchedUser = null;
     
-    // 方式1：直接用户名匹配
-    if ($username === $config['user']) {
+    // 方式0：OIDC 管理员邮箱（不依赖上传者表），命中即视为管理员
+    $adminEmail = isset($oidcConfig['admin_email']) ? strtolower(trim((string) $oidcConfig['admin_email'])) : '';
+    $userEmail = isset($userInfo['email']) ? strtolower(trim((string) $userInfo['email'])) : '';
+    if ($adminEmail !== '' && $userEmail !== '' && hash_equals($adminEmail, $userEmail)) {
         $matchedUser = $config['user'];
-    } else if (array_key_exists($username, $guestConfig)) {
-        $matchedUser = $username;
+    }
+
+    // 方式1：直接用户名匹配
+    if (empty($matchedUser)) {
+        if ($username === $config['user']) {
+            $matchedUser = $config['user'];
+        } else if (array_key_exists($username, $guestConfig)) {
+            $matchedUser = $username;
+        }
     }
     
     // 方式2：如果主字段匹配失败，尝试按邮箱匹配
