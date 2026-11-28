@@ -6,10 +6,11 @@
  * OIDC 提供商将用户重定向回此页面
  */
 
-session_start();
-
 require_once __DIR__ . '/../app/function.php';
 require_once __DIR__ . '/../app/OIDCHandler.php';
+
+// 使用上游服务端会话（OIDC state 与登录态均存于会话）
+_session_boot(true);
 
 header('Content-Type: application/json; charset=utf-8');
 

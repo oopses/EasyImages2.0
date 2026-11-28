@@ -22,7 +22,7 @@ if (empty($_REQUEST)) {
 // CSRF 保护 - 仅对 POST 请求验证
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $csrf_token = $_POST['csrf_token'] ?? $_POST['csrf'] ?? '';
-    if (!verify_csrf_token($csrf_token)) {
+    if (!csrf_verify($csrf_token)) {
         exit(json_encode(array(
             'code' => 403,
             'msg'  => 'CSRF验证失败，请刷新页面后重试',
