@@ -3,55 +3,79 @@
  * 登录页面
  */
 require_once __DIR__ . '/../app/function.php';
+// 安全：登录页在任何 HTML 输出前建立会话，确保 output_buffering=Off 时 Set-Cookie 仍有效
+_session_boot(true);
+require_once APP_ROOT . '/app/header.php';
 require_once APP_ROOT . '/config/config.guest.php';
 
-// 启用 session
-session_start();
-
-// OIDC 登录处理
+// OIDC 登录跳转（state 写入服务端会话）
 if (isset($_GET['oidc_login'])) {
     require_once APP_ROOT . '/app/OIDCHandler.php';
     $oidc = new OIDCHandler();
     if ($oidc->isEnabled()) {
-        $authUrl = $oidc->getAuthorizationUrl();
-        header('Location: ' . $authUrl);
+        header('Location: ' . $oidc->getAuthorizationUrl());
         exit();
     }
 }
 
-// 处理退出
-if (isset($_GET['login'])) {
-    // ✅ 修复：由 = 改为 === (修复 issue #264)
-    if ($_GET['login'] === 'logout') {
-        if (isset($_COOKIE['auth'])) {
-            setcookie('auth', '', time() - 3600, '/');
-            $logout_msg = "退出成功";
-            $target_url = "../index.php";
-        } else {
-            $logout_msg = "尚未登录";
-            $target_url = "./index.php";
-        }
-        
-        require_once APP_ROOT . '/app/header.php';
-        echo '<script>
-                new $.zui.Messager("' . htmlspecialchars($logout_msg, ENT_QUOTES, 'UTF-8') . '", {
-                    type: "success",
-                    icon: "ok-sign"
-                }).show();
-                window.setTimeout("window.location=\'' . htmlspecialchars($target_url, ENT_QUOTES, 'UTF-8') . '\'", 2000);
-              </script>';
-        exit(require_once APP_ROOT . '/app/footer.php');
+// 退出
+if (isset($_GET['login']) && $_GET['login'] === 'logout') {
+    // 登出前判断是否已登录（登出会销毁会话）
+    $was_logged = is_who_login('status');
+    _logout();
+    if ($was_logged) {
+        header("Refresh:2;url=../index.php");
+        echo '
+				<script>
+					new $.zui.Messager("退出成功", {
+						type: "success", // 定义颜色主题 
+						icon: "ok-sign" // 定义消息图标
+					}).show();
+					// 延时2s跳转
+					window.setTimeout("window.location=\'../index.php\'",2000);
+				</script>
+        ';
+    } else {
+        echo '
+				<script>
+				new $.zui.Messager("尚未登录", {
+					type: "danger", // 定义颜色主题 
+					icon: "exclamation-sign" // 定义消息图标
+				}).show();
+				// 延时2s跳转
+				window.setTimeout("window.location=\'./index.php\'",2000);
+				</script>
+        ';
     }
 }
 
-// 提交登录处理
-$login_script = "";
-if (isset($_POST['password']) && isset($_POST['user'])) {
-    // 验证码校验
+// 提交登录
+if (isset($_POST['password']) and isset($_POST['user'])) {
+
+    // 验证码
     if ($config['captcha']) {
-        if (empty($_REQUEST['code']) || strtolower($_REQUEST['code']) !== $_SESSION['code']) {
-            $login_script = 'new $.zui.Messager("验证码错误或未填写", {type: "danger"}).show();';
-            goto render_page;
+        $codeRequest = isset($_REQUEST['code']) && is_string($_REQUEST['code']) ? $_REQUEST['code'] : '';
+        if ($codeRequest === '') {
+            echo '
+            <script>
+                new $.zui.Messager("请填写验证码!", {type: "danger" // 定义颜色主题 
+                }).show();
+                // 延时2s跳转
+                window.setTimeout("window.location=\'./index.php\'",2000);
+            </script>';
+            exit(require_once APP_ROOT . '/app/footer.php');
+        } else {
+            // 验证码未生成时按空串比对（不读未定义下标）
+            if (strtolower($codeRequest) !== ($_SESSION['code'] ?? '')) {
+                echo '
+                <script>
+                    new $.zui.Messager("验证码错误!", {type: "danger" // 定义颜色主题 
+                    }).show();
+                    // 延时2s跳转
+				    window.setTimeout("window.location=\'./index.php\'",2000);
+                </script>';
+                exit(require_once APP_ROOT . '/app/footer.php');
+            }
         }
     }
 
@@ -72,7 +96,9 @@ if (isset($_POST['password']) && isset($_POST['user'])) {
             icon: "times"
         }).show();';
     }
-    write_login_log($_POST['user'], '******', $login["messege"]);
+
+    // 登录日志
+    write_login_log($_POST['user'], $login["messege"]);
 }
 
 render_page:
@@ -91,7 +117,7 @@ if (!empty($login_script)) echo "<script>" . $login_script . "</script>";
             </div>
             <div class="modal-body">
                 <p class="text-primary">忘记账号可以打开<code>/config/config.php</code>文件找到<code data-toggle="tooltip" title="'user'=><strong>admin</strong>'">user</code>对应的键值->填入</p>
-                <p class="text-success">忘记密码请将密码转换成SHA256(<a href="<?php echo $config['domain'] . '/app/reset_password.php'; ?>" target="_blank" class="text-purple">转换网址</a>)->打开<code>/config/config.php</code>文件->找到<code data-toggle="tooltip" title="'password'=>'<strong>e6e0612609</strong>'">password</code>对应的键值->填入</p>
+                <p class="text-success">忘记密码请在此输入明文密码生成加密串（加盐 bcrypt，<a href="<?php echo $config['domain'] . '/app/reset_password.php'; ?>" target="_blank" class="text-purple">转换网址</a>）->打开<code>/config/config.php</code>文件->找到<code data-toggle="tooltip" title="'password'=>'<strong>$2y$12$...</strong>'">password</code>对应的键值->粘贴填入</p>
                 <h4 class="text-danger">更改后会立即生效并重新登录,请务必牢记账号和密码! </h4>
             </div>
             <div class="modal-footer">

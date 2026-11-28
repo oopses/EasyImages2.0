@@ -1,35 +1,58 @@
-# OIDC 配置文件（包含敏感信息，不应提交到版本控制）
-/config/oidc.php
-/config/oidc.local.php
+# ==============================
+# EasyImages2.0 .gitignore
+# ==============================
 
-# 本地配置文件（包含敏感信息）
-/config/config.local.php
 
-# 其他敏感配置
-/config/config.guest.php
-/config/api_key.php
-
-# 工作区配置文件（敏感信息）
-/home/workspace/config/
-
-# 部署脚本和生成的文件
-/deploy.sh
-/easyimages-config-*.zip
-
-# 缓存和临时文件
-/i/cache/
-
-# 日志文件
-*.log
-/admin/logs/
-
-# IDE 文件
-.vscode/
+# ---- IDE / 编辑器 ----
 .idea/
+.vscode/
 *.swp
 *.swo
 *~
+*.sublime-*
+.project
+.classpath
+.settings/
 
-# 操作系统文件
+# ---- OS 生成文件 ----
 .DS_Store
 Thumbs.db
+desktop.ini
+
+# ---- AI 工具链元数据 ----
+.codeartsdoer/
+
+# ---- 依赖（虽然当前本地引入，预留） ----
+vendor/
+node_modules/
+
+# ---- 构建产物 ----
+*.phar
+
+AGENTS.md
+.codegraph/
+
+# ---- 图床运行时产物（存储目录内，不入库） ----
+i/cache/
+i/recycle/
+i/2*/
+
+# ---- 运行时锁文件（部署产物，不入库） ----
+config/install.lock
+config/EasyIamge.lock
+
+# ---- 审计报告（含部署安全细节，默认不入库） ----
+AUDIT_REPORT.md
+FIX_RECORD.md
+
+# ---- 后台运行时日志（登录日志、上传日志、IP 计数、统计缓存，含敏感信息，不入库） ----
+admin/logs/
+
+# ---- OIDC 与本地敏感配置（本项目新增，不入库） ----
+/config/oidc.php
+/config/oidc.local.php
+/config/config.local.php
+/config/api_key.php
+/home/workspace/config/
+/deploy.sh
+/easyimages-config-*.zip
